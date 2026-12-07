@@ -322,6 +322,16 @@ app.ws("/outbound-stream", (ws) => {
   let streamSid = "";
   let aaiWs: WebSocket | null = null;
   let sessionReady = false;
+  let closing = false;
+  const closeAgent = () => {
+    closing = true;
+    sessionReady = false;
+    if (aaiWs?.readyState === WebSocket.CONNECTING) {
+      aaiWs.terminate();
+    } else if (aaiWs?.readyState === WebSocket.OPEN) {
+      aaiWs.close();
+    }
+  };
   console.log(`\n[OUTBOUND ${callId}] === CALL STARTED ===`);
 
   ws.on("message", (data) => {
@@ -333,14 +343,27 @@ app.ws("/outbound-stream", (ws) => {
     }
 
     if (msg.event === "start") {
+      if (closing) return;
       streamSid = msg.start.streamSid;
       log(`OUT ${callId}`, "twilio.start");
 
       aaiWs = new WebSocket(AAI_AGENT_URL, {
         headers: { Authorization: `Bearer ${ASSEMBLYAI_API_KEY}` },
       });
+      aaiWs.on("error", (e) => {
+        log(`OUT ${callId}`, "aai.error", String(e));
+        const alreadyClosing = closing;
+        closeAgent();
+        if (!alreadyClosing && ws.readyState === WebSocket.OPEN) {
+          ws.close(1011, "Voice Agent API connection failed");
+        }
+      });
 
       aaiWs.on("open", () => {
+        if (closing || ws.readyState !== WebSocket.OPEN) {
+          closeAgent();
+          return;
+        }
         log(`OUT ${callId}`, "aai.open");
         aaiWs!.send(
           JSON.stringify(
@@ -355,6 +378,7 @@ app.ws("/outbound-stream", (ws) => {
       });
 
       aaiWs.on("message", (chunk) => {
+        if (closing || ws.readyState !== WebSocket.OPEN) return;
         let event: any;
         try {
           event = JSON.parse(chunk.toString());
@@ -405,13 +429,13 @@ app.ws("/outbound-stream", (ws) => {
       }
     } else if (msg.event === "stop") {
       log(`OUT ${callId}`, "twilio.stop");
-      aaiWs?.close();
+      closeAgent();
     }
   });
 
   ws.on("close", () => {
     log(`OUT ${callId}`, "twilio.close");
-    aaiWs?.close();
+    closeAgent();
   });
 });
 

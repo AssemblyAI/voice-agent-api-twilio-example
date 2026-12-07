@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "nodemon --exec 'ts-node src/index.ts' --ext 'ts,js,json' --watch 'src'",
     "start": "ts-node src/index.ts",
+    "test": "node --test tests/*.test.cjs",
+    "typecheck": "tsc --noEmit",
     "outbound": "ts-node src/outbound.ts"
   },
   "dependencies": {
