@@ -123,10 +123,20 @@ If you adapt this example to a non-telephony transport (e.g. browser via WebRTC)
 
 ## Troubleshooting
 
+- **Voice Agent API connection fails or times out.** The server logs the failure and closes only the affected inbound call with WebSocket code `1011`. Other calls and `/health` remain available. Check the API key, quota, and service availability before placing another call.
 - **Twilio call connects but you hear nothing.** Check `HOSTNAME` matches your ngrok domain and that your server is reachable. Watch ngrok's request log for the incoming Media Streams WebSocket.
 - **`session.error` with code `invalid_value` on the `voice` field.** Voice names are case-sensitive — use lowercase (`ivy`, `claire`, `dawn`, etc.).
 - **Greeting plays but later replies don't.** Make sure your tool handler always sends a `tool.result` back. The model waits for it before continuing.
 - **Audio is choppy or echoey.** Twilio echo cancellation runs on the carrier side, so software AEC isn't needed on this server. If you're hearing echo locally during testing, it's likely your speakerphone — use a headset.
+
+## Tests
+
+```bash
+npm run typecheck
+npm test
+```
+
+The tests start the real bridge with local Voice Agent and Twilio WebSocket mocks. They cover inbound handshake failures, the 10-second connection timeout, health checks, and audio forwarding across concurrent calls. No live calls, API keys, or billed requests are used.
 
 ## Reference
 
