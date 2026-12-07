@@ -124,25 +124,43 @@ app.ws("/media-stream/:callId", async (ws, req) => {
   });
 
   // Connect to Voice Agent API
-  const aaiWs = new WebSocket(AAI_AGENT_URL, {
-    headers: { Authorization: `Bearer ${ASSEMBLYAI_API_KEY}` },
-  });
+  let aaiWs: WebSocket;
+  try {
+    aaiWs = await new Promise<WebSocket>((resolve, reject) => {
+      const agent = new WebSocket(AAI_AGENT_URL, {
+        headers: { Authorization: `Bearer ${ASSEMBLYAI_API_KEY}` },
+      });
+      agent.on("error", (e) => log(callId, "aai.error", String(e)));
 
-  await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => {
-      aaiWs.close();
-      reject(new Error("Voice Agent API connection timeout"));
-    }, 10_000);
-    aaiWs.once("open", () => {
-      clearTimeout(t);
-      log(callId, "aai.open");
-      resolve();
+      const cleanup = () => {
+        clearTimeout(timer);
+        agent.off("open", onOpen);
+        agent.off("error", onError);
+      };
+      const onOpen = () => {
+        cleanup();
+        log(callId, "aai.open");
+        resolve(agent);
+      };
+      const onError = (e: Error) => {
+        cleanup();
+        reject(e);
+        agent.terminate();
+      };
+      const timer = setTimeout(
+        () => onError(new Error("Voice Agent API connection timeout")),
+        10_000,
+      );
+      agent.once("open", onOpen);
+      agent.once("error", onError);
     });
-    aaiWs.once("error", (e) => {
-      clearTimeout(t);
-      reject(e);
-    });
-  });
+  } catch (e) {
+    log(callId, "aai.connection failed", String(e));
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.close(1011, "Voice Agent API connection failed");
+    }
+    return;
+  }
 
   // Send the session config immediately. The server only fires session.ready after
   // it receives a session.update, and `greeting` / `output` are immutable after
@@ -244,7 +262,6 @@ app.ws("/media-stream/:callId", async (ws, req) => {
 
   // ---- Cleanup ----
   aaiWs.on("close", (code) => log(callId, "aai.close", `code=${code}`));
-  aaiWs.on("error", (e) => log(callId, "aai.error", String(e)));
 
   ws.on("close", () => {
     log(callId, "twilio.close");
